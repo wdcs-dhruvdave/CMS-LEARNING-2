@@ -52,10 +52,48 @@ export const FormBlock: React.FC<
       const submitForm = async () => {
         setError(undefined)
 
-        const dataToSend = Object.entries(data).map(([name, value]) => ({
-          field: name,
-          value,
-        }))
+        // --- File upload logic start ---
+        const processedEntries = await Promise.all(
+          Object.entries(data).map(async ([name, value]) => {
+            // Find the field definition
+            const fieldDef = formFromProps.fields?.find(
+              (f: any) => f.name === name && f.blockType === 'fileUpload'
+            )
+            if (fieldDef && value) {
+              // Handle multiple files
+              if (Array.isArray(value)) {
+                const ids = []
+                for (const file of value) {
+                  if (file instanceof File) {
+                    const formData = new FormData()
+                    formData.append('file', file)
+                    formData.append('alt', file.name)
+                    const res = await fetch('/api/media', {
+                      method: 'POST',
+                      body: formData,
+                    })
+                    const json = await res.json()
+                    ids.push(json?.doc?.id || json?.id || null)
+                  }
+                }
+                return { field: name, value: JSON.stringify(ids) }
+              } else if (value instanceof File) {
+                const formData = new FormData()
+                formData.append('file', value)
+                formData.append('alt', value.name)
+                const res = await fetch('/api/media', {
+                  method: 'POST',
+                  body: formData,
+                })
+                const json = await res.json()
+                return { field: name, value: json?.doc?.id || json?.id || null }
+              }
+            }
+            // Not a file upload field
+            return { field: name, value }
+          })
+        )
+        // --- File upload logic end ---
 
         // delay loading indicator by 1s
         loadingTimerID = setTimeout(() => {
@@ -66,7 +104,7 @@ export const FormBlock: React.FC<
           const req = await fetch(`${getClientSideURL()}/api/form-submissions`, {
             body: JSON.stringify({
               form: formID,
-              submissionData: dataToSend,
+              submissionData: processedEntries,
             }),
             headers: {
               'Content-Type': 'application/json',
@@ -110,7 +148,7 @@ export const FormBlock: React.FC<
 
       void submitForm()
     },
-    [router, formID, redirect, confirmationType],
+    [router, formID, redirect, confirmationType, formFromProps.fields],
   )
 
   return (
